@@ -2,8 +2,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { collect, collectSeries, collectTrace, report } from "../runs/acceptance.mjs";
 import { compareRuns } from "./compare.mjs";
+import { scoreFrames } from "./frame-metrics.mjs";
 
-function summarizeFrames(frames) {
+function summarizeFrames(frames, mode) {
     const actions = new Map();
     let firstCombat;
     let largestOwnLoss;
@@ -29,7 +30,10 @@ function summarizeFrames(frames) {
         }
         previous = frame;
     }
-    return { actions: Object.fromEntries(actions), firstObservedAttack: firstCombat, largestConsecutiveOwnHitsLoss: largestOwnLoss };
+    return {
+        actions: Object.fromEntries(actions), firstObservedAttack: firstCombat,
+        largestConsecutiveOwnHitsLoss: largestOwnLoss, ...scoreFrames(frames, mode, firstCombat)
+    };
 }
 
 export async function reviewRun(directory, { cache, count, baselines } = {}) {
@@ -45,7 +49,8 @@ export async function reviewRun(directory, { cache, count, baselines } = {}) {
             match.trace = await collectTrace(directory, id, { cache });
             if (match.trace.file) {
                 const contents = await readFile(match.trace.file, "utf8");
-                match.analysis = summarizeFrames(contents.trim().split("\n").map(line => JSON.parse(line)));
+                match.analysis = summarizeFrames(contents.trim().split("\n").map(line => JSON.parse(line)),
+                    reviewed.manifest.mode);
             }
         }
         evidence.push(match);

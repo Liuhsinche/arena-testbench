@@ -1,0 +1,156 @@
+const range = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+const percent = (part, total) => total ? Math.round(1000 * part / total) / 10 : null;
+const round = value => Math.round(100 * value) / 100;
+const canAttack = unit => unit.body?.some(([part, hits]) =>
+    hits > 0 && (part === "attack" || part === "ranged_attack"));
+const canHeal = unit => unit.body?.some(([part, hits]) => part === "heal" && hits > 0);
+
+export function scoreFrames(frames, mode, firstAttack) {
+    const isControl = mode === "season4-pain-and-gain-basic";
+    let flagTicks = 0;
+    let ownLeadTicks = 0;
+    let ownRateSum = 0;
+    let enemyRateSum = 0;
+    let contactTicks = 0;
+    let outnumbered = 0;
+    let supported = 0;
+    let comparablePairs = 0;
+    let ownLostHits = 0;
+    let enemyLostHits = 0;
+    let ownDisappeared = 0;
+    let enemyDisappeared = 0;
+    let movesAccepted = 0;
+    let movesComparable = 0;
+    let movesArrived = 0;
+    let peakDeficit;
+    let peakHitLoss;
+    let worstRateSwing;
+    let previous;
+    const byTick = new Set(frames.map(frame => frame.tick));
+    const purposeCounts = new Map();
+
+    for (const frame of frames) {
+        movesAccepted += frame.moves.filter(move => move.code === 0).length;
+        for (const { purpose } of frame.goals) {
+            if (purpose) purposeCounts.set(purpose, (purposeCounts.get(purpose) ?? 0) + 1);
+        }
+        const active = frame.creeps.filter(unit => canAttack(unit) || canHeal(unit));
+        const own = active.filter(unit => unit.my === true);
+        const enemies = active.filter(unit => unit.my === false);
+        for (const fighter of own.filter(canAttack)) {
+            const hostile = enemies.filter(unit => range(fighter, unit) <= 3);
+            if (!hostile.some(canAttack)) continue;
+            const friendly = own.filter(unit => range(fighter, unit) <= 3);
+            const deficit = hostile.length - friendly.length;
+            const covered = friendly.some(unit => unit.id !== fighter.id && canHeal(unit));
+            contactTicks++;
+            if (deficit > 0) outnumbered++;
+            if (covered) supported++;
+            if (deficit > (peakDeficit?.deficit ?? 0)) {
+                peakDeficit = { tick: frame.tick, unitId: fighter.id, friendly: friendly.length,
+                    hostile: hostile.length, deficit, healerInRange: covered };
+            }
+        }
+
+        const consecutive = previous?.tick === frame.tick - 1;
+        if (consecutive) {
+            comparablePairs++;
+            const current = new Map(frame.creeps.map(unit => [unit.id, unit]));
+            for (const move of previous.moves) {
+                const after = current.get(move.id);
+                if (move.code !== 0 || !after) continue;
+                movesComparable++;
+                if (after.x === move.x && after.y === move.y) movesArrived++;
+            }
+            let ownLoss = 0;
+            let enemyLoss = 0;
+            for (const unit of previous.creeps) {
+                const after = current.get(unit.id);
+                if (!after) {
+                    if (unit.my === true) ownDisappeared++;
+                    else if (unit.my === false) enemyDisappeared++;
+                    continue;
+                }
+                const loss = Math.max(0, unit.hits - after.hits);
+                if (unit.my === true) ownLoss += loss;
+                else if (unit.my === false) enemyLoss += loss;
+            }
+            ownLostHits += ownLoss;
+            enemyLostHits += enemyLoss;
+            if (ownLoss > (peakHitLoss?.ownLoss ?? 0)) peakHitLoss = { tick: frame.tick, ownLoss, enemyLoss };
+        }
+
+        let rateDifference;
+        if (isControl && frame.flags.length > 0 && frame.flags.every(flag => Number.isFinite(flag.scorePerTick))) {
+            const rate = side => Math.min(25, frame.flags.filter(flag => flag.my === side)
+                .reduce((total, flag) => total + flag.scorePerTick, 0));
+            const ownRate = rate(true);
+            const enemyRate = rate(false);
+            flagTicks++;
+            ownRateSum += ownRate;
+            enemyRateSum += enemyRate;
+            rateDifference = ownRate - enemyRate;
+            if (rateDifference > 0) ownLeadTicks++;
+            const swing = previous?.rateDifference - rateDifference;
+            if (consecutive && swing > (worstRateSwing?.swing ?? 0)) {
+                worstRateSwing = { tick: frame.tick, swing, from: previous.rateDifference, to: rateDifference };
+            }
+        }
+        previous = { tick: frame.tick, creeps: frame.creeps, moves: frame.moves, rateDifference };
+    }
+
+    const strategy = {
+        summary: flagTicks ? `按 ${flagTicks} 个有效旗帜帧估算控图速率` : "无可计算的旗帜战略数据",
+        observedGoalUnitTicksByPurpose: Object.fromEntries(purposeCounts),
+        observedFlagTicks: flagTicks,
+        ownFlagRateLeadTicks: ownLeadTicks,
+        meanOwnFlagPointsPerTick: flagTicks ? round(ownRateSum / flagTicks) : null,
+        meanEnemyFlagPointsPerTick: flagTicks ? round(enemyRateSum / flagTicks) : null,
+        flagRateLeadScore: percent(ownLeadTicks, flagTicks),
+        observedFlagRateDifferenceSum: flagTicks ? round(ownRateSum - enemyRateSum) : null,
+        worstRateSwing
+    };
+    const tactics = {
+        summary: contactTicks ? `覆盖 ${contactTicks} 个接战单位·tick，其中 ${outnumbered} 个局部人数落后`
+            : "未观测到符合距离口径的接战",
+        contactUnitTicks: contactTicks, outnumberedUnitTicks: outnumbered, healerCoveredUnitTicks: supported,
+        localNumbersScore: percent(contactTicks - outnumbered, contactTicks),
+        healerCoverageScore: percent(supported, contactTicks), peakLocalDeficit: peakDeficit,
+        comparablePairs, ownObservedHitsLost: ownLostHits, enemyObservedHitsLost: enemyLostHits,
+        observedHealthExchangeScore: percent(enemyLostHits, ownLostHits + enemyLostHits), ownDisappeared, enemyDisappeared,
+        movesAccepted, movesComparable, movesArrived, movesUnverifiable: movesAccepted - movesComparable,
+        movementArrivalScore: percent(movesArrived, movesComparable)
+    };
+
+    const windows = [];
+    const candidates = [
+        [peakHitLoss, "largest-own-health-loss", 8, 5],
+        [peakDeficit, "largest-local-numbers-deficit", 8, 6],
+        [worstRateSwing, "largest-flag-rate-drop", 6, 8],
+        [firstAttack, "first-observed-attack", 8, 5]
+    ];
+    for (const [event, reason, before, after] of candidates) {
+        if (!event || !byTick.has(event.tick)) continue;
+        let from = event.tick;
+        let through = event.tick;
+        while (from > event.tick - before && byTick.has(from - 1)) from--;
+        while (through < event.tick + after && byTick.has(through + 1)) through++;
+        const merged = {
+            from, through, events: [{ reason, ...event }],
+            clipped: from > event.tick - before || through < event.tick + after
+        };
+        for (let index = windows.length - 1; index >= 0; index--) {
+            const window = windows[index];
+            if (window.through < merged.from || window.from > merged.through) continue;
+            merged.from = Math.min(merged.from, window.from);
+            merged.through = Math.max(merged.through, window.through);
+            merged.clipped ||= window.clipped;
+            merged.events.unshift(...window.events);
+            windows.splice(index, 1);
+        }
+        windows.push(merged);
+    }
+    windows.sort((a, b) => candidates.findIndex(([, reason]) => reason === a.events[0].reason) -
+        candidates.findIndex(([, reason]) => reason === b.events[0].reason));
+    return { strategy, tactics, recommendedTickRanges: windows };
+}
