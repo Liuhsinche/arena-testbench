@@ -65,6 +65,7 @@ function summarizeFrames(frames, mode) {
         waitingUnitTicks: plans.reduce((sum, plan) => sum + plan.waits, 0),
         planningCpuNs: summarizeCpu("planningCpuNs"), submissionCpuNs: summarizeCpu("submissionCpuNs")
     } : undefined;
+    const traceEmissionCpuNs = summarizeCpu("previousTraceCpuNs", frames);
     const refinements = plans.map(plan => plan.refinement).filter(refinement => refinement &&
         [refinement.evaluated, refinement.accepted, refinement.paired].every(Number.isFinite));
     if (refinements.length) turnPlanning.refinement = {
@@ -103,7 +104,7 @@ function summarizeFrames(frames, mode) {
     }
     return {
         actions: Object.fromEntries(actions), firstObservedAttack: firstCombat,
-        largestConsecutiveOwnHitsLoss: largestOwnLoss, turnPlanning, peakObservedFrameCpu,
+        largestConsecutiveOwnHitsLoss: largestOwnLoss, turnPlanning, peakObservedFrameCpu, traceEmissionCpuNs,
         ...scoreFrames(frames, mode, firstCombat)
     };
 }

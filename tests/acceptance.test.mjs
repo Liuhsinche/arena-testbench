@@ -139,14 +139,17 @@ test("series recovers partial evidence and excludes earlier games with the same 
         combatActionsTotal: 11, combatRejectedTotal: 1, massAttacksSubmittedTotal: 3, massAttacksAcceptedTotal: 2,
         movesSubmitted: 3, movesRejected: 0, movementSearches: 4
     };
-    const frame = {
-        ...startup, event: "frame", frameVersion: 1, tick: 2,
+    const fields = {
         creeps: [{ id: "scout", x: 3, y: 4, hits: 100 }], flags: [], goals: [], actions: [], moves: []
     };
+    const frame = { ...fields, ...startup, event: "frame", frameVersion: 1, tick: 2 };
     const splitFrame = { ...frame, tick: 4 };
-    const serialized = JSON.stringify(splitFrame);
+    const key = { ...startup, event: "trace-key", codec: 1, tick: 2, data: fields };
+    const serialized = JSON.stringify({ ...key, tick: 4 });
+    const delta = (tick, base) => ({ ...startup, event: "trace-delta", codec: 1, tick, base,
+        data: [1, [["creeps", [2, 1, [[0, [1, [["hits", [3, -15]]]]]]]]]] });
     const asPart = (tick, index, part) => prefix + JSON.stringify({
-        ...startup, event: "frame-part", tick, index, count: 2, part
+        ...startup, event: "trace-part", tick, index, count: 2, part
     });
     const createResponses = (matchId, time, winner) => [
         [matchId, { game: {
@@ -158,10 +161,11 @@ test("series recovers partial evidence and excludes earlier games with the same 
             meta: { ticks: 199 }
         } }],
         [matchId + "/log/100", {
-            1: prefix + JSON.stringify(startup), 2: prefix + JSON.stringify(frame),
-            3: prefix + JSON.stringify({ ...frame, tick: 3, buildId: "wrong" }),
+            1: prefix + JSON.stringify(startup), 2: prefix + JSON.stringify(key),
+            3: prefix + JSON.stringify({ ...key, tick: 3, buildId: "wrong" }),
             4: asPart(4, 1, serialized.slice(10)) + "\n" + asPart(4, 0, serialized.slice(0, 10)),
             5: asPart(5, 0, serialized.slice(0, 10)),
+            6: prefix + JSON.stringify(delta(6, 5)),
             100: prefix + JSON.stringify(sample)
         }]
     ];
@@ -171,7 +175,9 @@ test("series recovers partial evidence and excludes earlier games with the same 
     const partial = join(run.directory, "first-cache");
     const rest = join(run.directory, "second-cache");
     await writeGameCache(partial, [...preceding, ...first]);
-    await writeGameCache(rest, second);
+    await writeGameCache(rest, [...second, ["6b1d4a8733692c445ef7a371/log/200", {
+        3: prefix + JSON.stringify(delta(3, 2))
+    }]]);
     const before = await collectSeries(run.directory, { cache: partial });
     assert.equal(before.accepted, false);
     assert.deepEqual(before.matches.map(match => match.outcome), ["win"]);
@@ -179,10 +185,13 @@ test("series recovers partial evidence and excludes earlier games with the same 
     assert.equal(trace.frameCount, 2);
     assert.deepEqual(trace.missing, [[1, 1], [3, 3], [5, 199]]);
     assert.deepEqual(trace.frame, frame);
+    assert.equal(trace.transport.keyframes, 2);
+    assert.equal(trace.transport.unresolved, 1);
+    assert.equal(trace.transport.partialTicks, 1);
     assert.deepEqual((await readFile(trace.file, "utf8")).trim().split("\n").map(JSON.parse), [frame, splitFrame]);
     const recovered = await collectTrace(run.directory, before.matches[0].id, { cache: rest, tick: 3 });
-    assert.equal(recovered.frameCount, 2);
-    assert.equal(recovered.frame, null);
+    assert.equal(recovered.frameCount, 3);
+    assert.equal(recovered.frame.creeps[0].hits, 85);
     const after = await collectSeries(run.directory, { cache: rest });
     assert.equal(after.accepted, true);
     assert.deepEqual(after.matches.map(match => match.outcome), ["win", "loss"]);

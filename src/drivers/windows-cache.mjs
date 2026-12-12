@@ -2,6 +2,7 @@ import { open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as zlib from "node:zlib";
 import { prefix, readStartup } from "../analysis/telemetry.mjs";
+import { decodeTraceEvents } from "../analysis/trace-codec.mjs";
 
 // Chromium blockfile cache, as used by the observed Windows client.
 const headerSize = 8192;
@@ -155,36 +156,47 @@ async function scoreSamples(directory, entries, matchId, manifest) {
     return [...samples.values()].sort((a, b) => a.tick - b.tick);
 }
 
-export async function readCachedFrames(directory, manifest, matchId) {
+export async function readCachedFrames(directory, manifest, matchId, archived) {
     const data = await readFile(join(directory, "data_1"));
-    const frames = new Map();
+    const events = new Map();
     const parts = new Map();
-    const saveFrame = event => {
-        if (event?.event === "frame" && event.frameVersion === 1 &&
-            ["creeps", "flags", "goals", "actions", "moves"].every(key => Array.isArray(event[key]))) {
-            frames.set(event.tick, event);
-        }
-    };
+    const bytes = event => Buffer.byteLength(prefix + JSON.stringify(event)) + 1;
+    const recorded = new Map();
     for await (const event of cachedTelemetry(directory, listGameEntries(data), matchId, manifest)) {
-        if (event.event === "frame") saveFrame(event);
-        if (event.event !== "frame-part" || typeof event.part !== "string" || event.part.length > 3000 ||
+        if (event.event === "trace-key" || event.event === "trace-delta") {
+            events.set(event.tick, event);
+            recorded.set(event.tick, { bytes: bytes(event), lines: 1 });
+            continue;
+        }
+        if (event.event !== "trace-part" || typeof event.part !== "string" || event.part.length > 3000 ||
             !Number.isSafeInteger(event.index) || !Number.isSafeInteger(event.count) ||
             event.index < 0 || event.index >= event.count || event.count > 128) continue;
         if (!parts.has(event.tick)) parts.set(event.tick, { count: event.count, chunks: new Map() });
         const group = parts.get(event.tick);
-        if (group.count === event.count) group.chunks.set(event.index, event.part);
+        if (group.count === event.count) group.chunks.set(event.index, { text: event.part, bytes: bytes(event) });
     }
     for (const [tick, { count, chunks }] of parts) {
         if (chunks.size !== count) continue;
         try {
-            const frame = JSON.parse(Array.from({ length: count }, (_, index) => chunks.get(index)).join(""));
+            const frame = JSON.parse(Array.from({ length: count }, (_, index) => chunks.get(index).text).join(""));
             if (frame?.tick === tick && frame.buildId === manifest.buildId && frame.mode === manifest.mode &&
-                frame.version === manifest.telemetryVersion) saveFrame(frame);
+                frame.version === manifest.telemetryVersion && (frame.event === "trace-key" || frame.event === "trace-delta")) {
+                events.set(tick, frame);
+                recorded.set(tick, { bytes: [...chunks.values()].reduce((sum, chunk) => sum + chunk.bytes, 0), lines: count });
+            }
         } catch (error) {
             if (!(error instanceof SyntaxError)) throw error;
         }
     }
-    return frames;
+    const frames = decodeTraceEvents(events, archived);
+    const transport = { keyframes: 0, deltas: 0, unresolved: events.size - frames.size,
+        partialTicks: [...parts.values()].filter(group => group.chunks.size !== group.count).length, bytes: 0, lines: 0 };
+    for (const [tick, event] of events) {
+        transport[event.event === "trace-key" ? "keyframes" : "deltas"]++;
+        transport.bytes += recorded.get(tick).bytes;
+        transport.lines += recorded.get(tick).lines;
+    }
+    return { frames, transport };
 }
 
 export async function discoverCachedMatches(directory, manifest, officialArenaId, matchId, since) {

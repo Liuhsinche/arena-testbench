@@ -288,7 +288,7 @@ export async function collectTrace(directory, matchId, { cache = windowsCacheDir
     } catch (error) {
         if (error.code !== "ENOENT") throw error;
     }
-    const cached = await readCachedFrames(cache, manifest, matchId);
+    const { frames: cached, transport } = await readCachedFrames(cache, manifest, matchId, frames);
     for (const [frameTick, frame] of cached) frames.set(frameTick, frame);
     const ordered = [...frames.values()].sort((a, b) => a.tick - b.tick);
     if (cached.size > 0) await save(path, ordered.map(frame => JSON.stringify(frame)).join("\n") + "\n");
@@ -302,6 +302,6 @@ export async function collectTrace(directory, matchId, { cache = windowsCacheDir
     if (next <= through) missing.push([next, through]);
     return {
         matchId, buildId: manifest.buildId, frameCount: ordered.length, officialTicks: match.ticks,
-        missing, file: ordered.length ? path : null, ...(tick === undefined ? {} : { frame: frames.get(tick) ?? null })
+        missing, transport, file: ordered.length ? path : null, ...(tick === undefined ? {} : { frame: frames.get(tick) ?? null })
     };
 }
