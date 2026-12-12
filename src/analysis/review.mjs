@@ -9,7 +9,8 @@ function summarizeFrames(frames, mode) {
     let firstCombat;
     let largestOwnLoss;
     let previous;
-    const forecast = { comparableTicks: 0, ownOutside: 0, enemyOutside: 0, meanOwnGap: 0, meanEnemyGap: 0 };
+    const forecast = { comparableTicks: 0, ownOutside: 0, enemyOutside: 0, meanOwnGap: 0, meanEnemyGap: 0,
+        ownBelow: 0, enemyBelow: 0, ownAbove: 0, enemyAbove: 0, meanOwnWidth: 0, meanEnemyWidth: 0 };
     const plans = frames.map(frame => frame.planning).filter(plan => Array.isArray(plan?.stops) &&
         [plan.invalid, plan.units, plan.waits].every(Number.isFinite));
     for (const frame of frames) {
@@ -39,7 +40,10 @@ function summarizeFrames(frames, mode) {
                     const [low, high] = interval[name + "Hp"];
                     const gap = Math.max(0, low - actual, actual - high);
                     if (gap > 0) forecast[name + "Outside"]++;
+                    if (actual < low) forecast[name + "Below"]++;
+                    if (actual > high) forecast[name + "Above"]++;
                     forecast[my ? "meanOwnGap" : "meanEnemyGap"] += gap;
+                    forecast[my ? "meanOwnWidth" : "meanEnemyWidth"] += high - low;
                 }
             }
         }
@@ -86,6 +90,8 @@ function summarizeFrames(frames, mode) {
     if (turnPlanning?.battleSearch && forecast.comparableTicks) {
         forecast.meanOwnGap /= forecast.comparableTicks;
         forecast.meanEnemyGap /= forecast.comparableTicks;
+        forecast.meanOwnWidth /= forecast.comparableTicks;
+        forecast.meanEnemyWidth /= forecast.comparableTicks;
         turnPlanning.battleSearch.forecast = forecast;
     }
     for (const frame of frames) {

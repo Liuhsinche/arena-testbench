@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { scoreFrames } from "../src/analysis/frame-metrics.mjs";
+import { openingIdentity } from "../src/analysis/compare.mjs";
 
 const unit = (id, my, x, hits) => ({ id, my, x, y: 1, hits, body: [["ranged_attack", hits]] });
 const frame = (tick, creeps, my, moves = []) => ({ tick, creeps, flags: [{ my, scorePerTick: 5 }], moves, goals: [] });
+
+test("opening comparison ignores array order but identifies a change of side", () => {
+    const army = [unit("left", true, 1, 50), unit("right", false, 90, 50)];
+    const initial = openingIdentity(frame(1, army, false));
+    assert.equal(openingIdentity(frame(1, [...army].reverse(), false)), initial);
+    assert.notEqual(openingIdentity(frame(1, army.map(unit => ({ ...unit, my: !unit.my })), false)), initial);
+    assert.equal(openingIdentity(frame(2, army, false)), undefined);
+});
 
 test("review reports denominators, uses only adjacent frames, and clips windows at missing ticks", () => {
     const initial = [unit("a", true, 1, 50), unit("b", false, 2, 50), unit("c", false, 3, 50)];
