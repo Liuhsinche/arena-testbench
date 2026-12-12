@@ -34,6 +34,8 @@ export function scoreFrames(frames, mode, firstAttack) {
     let assessedEngagementTicks = 0;
     const maneuvers = {};
     const probing = { comparable: 0, moveArrived: 0, targetApproached: 0, followedByConcentration: 0 };
+    let pendingProbes = [];
+    let battlefield;
     const recovery = { comparable: 0, fatigued: 0, moveAccepted: 0, moveArrived: 0, disappeared: 0 };
 
     for (const frame of frames) {
@@ -43,6 +45,20 @@ export function scoreFrames(frames, mode, firstAttack) {
         }
         const active = frame.creeps.filter(unit => canAttack(unit) || canHeal(unit));
         const maneuver = frame.planning?.maneuver;
+        const site = frame.planning?.battlefield;
+        if (site) {
+            battlefield ??= { ...site, observedTicks: 0, lastTick: frame.tick, peakStationed: 0 };
+            battlefield.observedTicks++;
+            battlefield.lastTick = frame.tick;
+            battlefield.peakStationed = Math.max(battlefield.peakStationed, site.stationed);
+        }
+        if (battlefield && typeof frame.planning?.battlefieldEnd === "string") battlefield.endReason = frame.planning.battlefieldEnd;
+        if (battlefield && firstAttack?.tick === frame.tick) {
+            const firing = new Set(firstAttack.attacks.map(action => action.id));
+            const distances = frame.creeps.filter(unit => unit.my === true && firing.has(unit.id))
+                .map(unit => range(unit, battlefield));
+            if (distances.length) battlefield.firstAttackDistance = Math.min(...distances);
+        }
         if (maneuver?.applied) {
             const series = maneuvers[maneuver.kind] ??= { ticks: 0, members: 0 };
             series.ticks++;
@@ -77,6 +93,7 @@ export function scoreFrames(frames, mode, firstAttack) {
         }
 
         const consecutive = previous?.tick === frame.tick - 1;
+        if (!consecutive) pendingProbes = [];
         if (consecutive) {
             comparablePairs++;
             const current = new Map(frame.creeps.map(unit => [unit.id, unit]));
@@ -92,8 +109,14 @@ export function scoreFrames(frames, mode, firstAttack) {
                 if (attempt.origin && target && before && range(target, attempt.origin) < range(before, attempt.origin)) {
                     probing.targetApproached++;
                 }
-                if (maneuver?.applied && maneuver.kind === "concentrate" && maneuver.target === attempt.target) {
+                pendingProbes.push({ target: attempt.target, expires: previous.tick + 6 });
+            }
+            pendingProbes = pendingProbes.filter(probe => probe.expires >= frame.tick);
+            if (maneuver?.applied && maneuver.kind === "concentrate") {
+                const probe = pendingProbes.findIndex(item => item.target === maneuver.target);
+                if (probe !== -1) {
                     probing.followedByConcentration++;
+                    pendingProbes.splice(probe, 1);
                 }
             }
             for (const move of previous.moves) {
@@ -162,6 +185,7 @@ export function scoreFrames(frames, mode, firstAttack) {
         meanEnemyFlagPointsPerTick: flagTicks ? round(enemyRateSum / flagTicks) : null,
         flagRateLeadScore: percent(ownLeadTicks, flagTicks),
         observedFlagRateDifferenceSum: flagTicks ? round(ownRateSum - enemyRateSum) : null,
+        ...(battlefield ? { openingBattlefield: battlefield } : {}),
         worstRateSwing
     };
     const tactics = {

@@ -26,6 +26,18 @@ test("reports an observed approach separately from a probe and a subsequent conc
         { comparable: 1, moveArrived: 1, targetApproached: 1, followedByConcentration: 1 });
 });
 
+test("records actual formation density and first attack distance from the chosen site", () => {
+    const fighter = unit("a", true, 8, 60);
+    const frames = [
+        { ...frame(1, [fighter], true), planning: { battlefield: { x: 6, y: 1, applied: true, stationed: 1 } } },
+        { ...frame(2, [fighter], true), planning: { battlefield: { x: 6, y: 1, applied: true, stationed: 2 } } },
+        { ...frame(3, [fighter], true), planning: { battlefieldEnd: "deadline" } }
+    ];
+    const result = scoreFrames(frames, "season4-pain-and-gain-basic", { tick: 3, attacks: [{ id: "a" }] });
+    assert.deepEqual(result.strategy.openingBattlefield, { x: 6, y: 1, applied: true, stationed: 1,
+        observedTicks: 2, lastTick: 2, peakStationed: 2, firstAttackDistance: 2, endReason: "deadline" });
+});
+
 test("review reports denominators, uses only adjacent frames, and clips windows at missing ticks", () => {
     const initial = [unit("a", true, 1, 50), unit("b", false, 2, 50), unit("c", false, 3, 50)];
     const frames = [
