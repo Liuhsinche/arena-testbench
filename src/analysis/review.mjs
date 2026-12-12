@@ -9,6 +9,8 @@ function summarizeFrames(frames, mode) {
     let firstCombat;
     let largestOwnLoss;
     let previous;
+    const plans = frames.map(frame => frame.planning).filter(plan => Array.isArray(plan?.stops) &&
+        [plan.invalid, plan.units, plan.waits].every(Number.isFinite));
     for (const frame of frames) {
         const attacks = frame.actions.filter(action => ["attack", "rangedAttack", "rangedMassAttack"].includes(action.kind));
         if (!firstCombat && attacks.length > 0) firstCombat = { tick: frame.tick, attacks };
@@ -30,9 +32,25 @@ function summarizeFrames(frames, mode) {
         }
         previous = frame;
     }
+    const summarizeCpu = field => {
+        const values = plans.map(plan => plan[field]).filter(Number.isFinite).sort((a, b) => a - b);
+        if (!values.length) return undefined;
+        const percentile = p => values[Math.ceil(values.length * p) - 1];
+        return { p50: percentile(0.5), p95: percentile(0.95), p99: percentile(0.99), max: values.at(-1) };
+    };
+    const turnPlanning = plans.length ? {
+        observedTicks: plans.length,
+        stoppedTicks: plans.filter(plan => plan.stops.length > 0).length,
+        stopPhases: Object.fromEntries([...new Set(plans.flatMap(plan => plan.stops))].map(phase =>
+            [phase, plans.filter(plan => plan.stops.includes(phase)).length])),
+        internalInvalidPlans: plans.reduce((sum, plan) => sum + plan.invalid, 0),
+        coveredUnitTicks: plans.reduce((sum, plan) => sum + plan.units, 0),
+        waitingUnitTicks: plans.reduce((sum, plan) => sum + plan.waits, 0),
+        planningCpuNs: summarizeCpu("planningCpuNs"), submissionCpuNs: summarizeCpu("submissionCpuNs")
+    } : undefined;
     return {
         actions: Object.fromEntries(actions), firstObservedAttack: firstCombat,
-        largestConsecutiveOwnHitsLoss: largestOwnLoss, ...scoreFrames(frames, mode, firstCombat)
+        largestConsecutiveOwnHitsLoss: largestOwnLoss, turnPlanning, ...scoreFrames(frames, mode, firstCombat)
     };
 }
 

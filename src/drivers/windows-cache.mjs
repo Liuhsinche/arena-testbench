@@ -143,7 +143,9 @@ async function scoreSamples(directory, entries, matchId, manifest) {
         "tick", "ownRate", "enemyRate", "allies", "enemies", "cpuNs",
         "actionsSubmitted", "actionsRejected", "massAttacksSubmitted",
         "combatActionsTotal", "combatRejectedTotal", "massAttacksSubmittedTotal", "massAttacksAcceptedTotal",
-        "movesSubmitted", "movesRejected", "movementSearches", "movesArrived", "movesMissed", "movesUnobserved"
+        "movesSubmitted", "movesRejected", "movementSearches", "movesArrived", "movesMissed", "movesUnobserved",
+        "plannedUnits", "planningWaits", "invalidPlans", "planningCpuNs", "submissionCpuNs", "budgetStops",
+        "workSubmitted", "workRejected"
     ];
     for await (const sample of cachedTelemetry(directory, entries, matchId, manifest)) {
         if (sample.event !== "sample") continue;
