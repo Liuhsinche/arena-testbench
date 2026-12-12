@@ -132,6 +132,7 @@ async function scoreSamples(directory, entries, matchId, manifest) {
                     const fields = [
                         "tick", "ownRate", "enemyRate", "allies", "enemies", "cpuNs",
                         "actionsSubmitted", "actionsRejected", "massAttacksSubmitted",
+                        "combatActionsTotal", "combatRejectedTotal", "massAttacksSubmittedTotal", "massAttacksAcceptedTotal",
                         "movesSubmitted", "movesRejected", "movementSearches", "movesArrived", "movesMissed", "movesUnobserved"
                     ];
                     samples.set(sample.tick, Object.fromEntries(fields
