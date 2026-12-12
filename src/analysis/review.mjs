@@ -9,6 +9,7 @@ function summarizeFrames(frames, mode) {
     let firstCombat;
     let largestOwnLoss;
     let previous;
+    const forecast = { comparableTicks: 0, ownOutside: 0, enemyOutside: 0, meanOwnGap: 0, meanEnemyGap: 0 };
     const plans = frames.map(frame => frame.planning).filter(plan => Array.isArray(plan?.stops) &&
         [plan.invalid, plan.units, plan.waits].every(Number.isFinite));
     for (const frame of frames) {
@@ -29,11 +30,23 @@ function summarizeFrames(frames, mode) {
             })).filter(unit => unit.hitsLost > 0);
             const hitsLost = loss.reduce((sum, unit) => sum + unit.hitsLost, 0);
             if (hitsLost > (largestOwnLoss?.hitsLost ?? 0)) largestOwnLoss = { tick: frame.tick, hitsLost, units: loss };
+            const interval = previous.planning?.battleSearch?.prediction;
+            if ([interval?.ownHp, interval?.enemyHp].every(bounds =>
+                Array.isArray(bounds) && bounds.length === 2 && bounds.every(Number.isFinite))) {
+                forecast.comparableTicks++;
+                for (const [my, name] of [[true, "own"], [false, "enemy"]]) {
+                    const actual = frame.creeps.filter(unit => unit.my === my).reduce((sum, unit) => sum + unit.hits, 0);
+                    const [low, high] = interval[name + "Hp"];
+                    const gap = Math.max(0, low - actual, actual - high);
+                    if (gap > 0) forecast[name + "Outside"]++;
+                    forecast[my ? "meanOwnGap" : "meanEnemyGap"] += gap;
+                }
+            }
         }
         previous = frame;
     }
-    const summarizeCpu = field => {
-        const values = plans.map(plan => plan[field]).filter(Number.isFinite).sort((a, b) => a - b);
+    const summarizeCpu = (field, records = plans) => {
+        const values = records.map(record => record[field]).filter(Number.isFinite).sort((a, b) => a - b);
         if (!values.length) return undefined;
         const percentile = p => values[Math.ceil(values.length * p) - 1];
         return { p50: percentile(0.5), p95: percentile(0.95), p99: percentile(0.99), max: values.at(-1) };
@@ -57,7 +70,24 @@ function summarizeFrames(frames, mode) {
         accepted: refinements.reduce((sum, item) => sum + item.accepted, 0),
         paired: refinements.reduce((sum, item) => sum + item.paired, 0)
     };
+    for (const field of ["battleSearch", "strategySearch"]) {
+        const reports = plans.map(plan => plan[field]).filter(report => Number.isFinite(report?.evaluated));
+        if (reports.length) turnPlanning[field] = {
+            observedTicks: reports.length,
+            evaluated: reports.reduce((sum, report) => sum + report.evaluated, 0),
+            completeTicks: reports.filter(report => report.complete).length,
+            recommendedTicks: reports.filter(report => report.recommended).length,
+            changedTicks: reports.filter(report => report.adopted || report.changed).length,
+            rejectedTicks: reports.filter(report => report.rejected).length,
+            cpuNs: summarizeCpu("cpuNs", reports.filter(report => report.candidates !== 0))
+        };
+    }
     let peakObservedFrameCpu;
+    if (turnPlanning?.battleSearch && forecast.comparableTicks) {
+        forecast.meanOwnGap /= forecast.comparableTicks;
+        forecast.meanEnemyGap /= forecast.comparableTicks;
+        turnPlanning.battleSearch.forecast = forecast;
+    }
     for (const frame of frames) {
         if (!Number.isFinite(frame.cpuNs) || !(frame.cpuLimitNs > 0)) continue;
         const fraction = frame.cpuNs / frame.cpuLimitNs;
