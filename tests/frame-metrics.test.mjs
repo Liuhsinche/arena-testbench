@@ -14,6 +14,18 @@ test("opening comparison ignores array order but identifies a change of side", (
     assert.equal(openingIdentity(frame(2, army, false)), undefined);
 });
 
+test("reports an observed approach separately from a probe and a subsequent concentration", () => {
+    const bait = unit("a", true, 5, 40);
+    const target = unit("b", false, 10, 40);
+    const before = { ...frame(1, [bait, target], true, [{ id: "a", code: 0, x: 6, y: 1 }]),
+        planning: { maneuver: { applied: true, kind: "draw", target: "b", probe: "a", members: 2, origin: bait } } };
+    const after = { ...frame(2, [{ ...bait, x: 6 }, { ...target, x: 9 }], true),
+        planning: { maneuver: { applied: true, kind: "concentrate", target: "b", members: 2 } } };
+    const result = scoreFrames([before, after], "season4-pain-and-gain-basic");
+    assert.deepEqual(result.tactics.maneuver.probing,
+        { comparable: 1, moveArrived: 1, targetApproached: 1, followedByConcentration: 1 });
+});
+
 test("review reports denominators, uses only adjacent frames, and clips windows at missing ticks", () => {
     const initial = [unit("a", true, 1, 50), unit("b", false, 2, 50), unit("c", false, 3, 50)];
     const frames = [

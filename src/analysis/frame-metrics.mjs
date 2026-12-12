@@ -32,6 +32,8 @@ export function scoreFrames(frames, mode, firstAttack) {
     const engagementStances = new Map();
     let multipleMedicAssignments = 0;
     let assessedEngagementTicks = 0;
+    const maneuvers = {};
+    const probing = { comparable: 0, moveArrived: 0, targetApproached: 0, followedByConcentration: 0 };
     const recovery = { comparable: 0, fatigued: 0, moveAccepted: 0, moveArrived: 0, disappeared: 0 };
 
     for (const frame of frames) {
@@ -40,6 +42,12 @@ export function scoreFrames(frames, mode, firstAttack) {
             if (purpose) purposeCounts.set(purpose, (purposeCounts.get(purpose) ?? 0) + 1);
         }
         const active = frame.creeps.filter(unit => canAttack(unit) || canHeal(unit));
+        const maneuver = frame.planning?.maneuver;
+        if (maneuver?.applied) {
+            const series = maneuvers[maneuver.kind] ??= { ticks: 0, members: 0 };
+            series.ticks++;
+            series.members += maneuver.members;
+        }
         const own = active.filter(unit => unit.my === true);
         const enemies = active.filter(unit => unit.my === false);
         const directives = new Map((frame.tacticalFeedback ?? []).filter(item => item.engagement)
@@ -73,6 +81,21 @@ export function scoreFrames(frames, mode, firstAttack) {
             comparablePairs++;
             const current = new Map(frame.creeps.map(unit => [unit.id, unit]));
             const moved = new Map(previous.moves.filter(move => move.code === 0).map(move => [move.id, move]));
+            const attempt = previous.maneuver;
+            if (attempt?.applied && attempt.kind === "draw") {
+                const bait = current.get(attempt.probe);
+                const target = current.get(attempt.target);
+                const before = previous.creeps.find(unit => unit.id === attempt.target);
+                const step = moved.get(attempt.probe);
+                probing.comparable++;
+                if (step && bait?.x === step.x && bait?.y === step.y) probing.moveArrived++;
+                if (attempt.origin && target && before && range(target, attempt.origin) < range(before, attempt.origin)) {
+                    probing.targetApproached++;
+                }
+                if (maneuver?.applied && maneuver.kind === "concentrate" && maneuver.target === attempt.target) {
+                    probing.followedByConcentration++;
+                }
+            }
             for (const move of previous.moves) {
                 const after = current.get(move.id);
                 if (move.code !== 0 || !after) continue;
@@ -127,7 +150,7 @@ export function scoreFrames(frames, mode, firstAttack) {
                 worstRateSwing = { tick: frame.tick, swing, from: previous.rateDifference, to: rateDifference };
             }
         }
-        previous = { tick: frame.tick, creeps: frame.creeps, moves: frame.moves, rateDifference, directives };
+        previous = { tick: frame.tick, creeps: frame.creeps, moves: frame.moves, rateDifference, directives, maneuver };
     }
 
     const strategy = {
@@ -151,6 +174,7 @@ export function scoreFrames(frames, mode, firstAttack) {
         observedHealthExchangeScore: percent(enemyLostHits, ownLostHits + enemyLostHits), ownDisappeared, enemyDisappeared,
         movesAccepted, movesComparable, movesArrived, movesUnverifiable: movesAccepted - movesComparable,
         movementArrivalScore: percent(movesArrived, movesComparable),
+        ...(Object.keys(maneuvers).length ? { maneuver: { phases: maneuvers, probing } } : {}),
         ...(assessedEngagementTicks ? { engagement: {
             assessedEngagementTicks, unitTicksByStance: Object.fromEntries(engagementStances),
             multipleMedicAssignments, recovery, largestRecoveryLoss
