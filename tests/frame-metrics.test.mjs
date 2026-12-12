@@ -38,6 +38,12 @@ test("records actual formation density and first attack distance from the chosen
         observedTicks: 2, lastTick: 2, peakStationed: 2, firstAttackDistance: 2, endReason: "deadline" });
 });
 
+test("counts an opening posture comparison once while its choice persists", () => {
+    const decision = { tick: 2, kind: "detach", hold: 0, detach: 18, relocate: null };
+    const frames = [2, 3].map(tick => ({ ...frame(tick, [], true), planning: { openingPosture: decision } }));
+    assert.deepEqual(scoreFrames(frames, "season4-pain-and-gain-basic").strategy.openingPostures, [decision]);
+});
+
 test("review reports denominators, uses only adjacent frames, and clips windows at missing ticks", () => {
     const initial = [unit("a", true, 1, 50), unit("b", false, 2, 50), unit("c", false, 3, 50)];
     const frames = [

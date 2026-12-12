@@ -37,6 +37,7 @@ export function scoreFrames(frames, mode, firstAttack) {
     let pendingProbes = [];
     let battlefield;
     const siteHistory = [];
+    const openingPostures = [];
     const recovery = { comparable: 0, fatigued: 0, moveAccepted: 0, moveArrived: 0, disappeared: 0 };
 
     for (const frame of frames) {
@@ -47,6 +48,8 @@ export function scoreFrames(frames, mode, firstAttack) {
         const active = frame.creeps.filter(unit => canAttack(unit) || canHeal(unit));
         const maneuver = frame.planning?.maneuver;
         const site = frame.planning?.battlefield;
+        const posture = frame.planning?.openingPosture;
+        if (posture?.tick === frame.tick) openingPostures.push(posture);
         if (site) {
             if (!battlefield || site.x !== battlefield.x || site.y !== battlefield.y) {
                 if (battlefield) battlefield.endReason = "replanned";
@@ -193,6 +196,7 @@ export function scoreFrames(frames, mode, firstAttack) {
         flagRateLeadScore: percent(ownLeadTicks, flagTicks),
         observedFlagRateDifferenceSum: flagTicks ? round(ownRateSum - enemyRateSum) : null,
         ...(battlefield ? { openingBattlefield: battlefield, openingBattlefieldHistory: siteHistory } : {}),
+        ...(openingPostures.length ? { openingPostures } : {}),
         worstRateSwing
     };
     const tactics = {
