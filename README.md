@@ -51,3 +51,5 @@ node src/cli/main.mjs compare --baseline-run "<baseline-run>" --candidate-run "<
 用引擎的 `--trace` 构建 Pain and Gain Basic，照常固定构建并收录对局。在回放中展开 Console 后，用 `node src/cli/main.mjs trace --run "<directory>" --match "<match-id>"` 把已经进入 Windows 客户端缓存的帧导出为 JSONL。加 `--tick 125` 会返回指定帧。再次运行会把新缓存到的帧补入文件。
 
 输出会列出直到官方终局 tick 的缺帧区间。可以在游戏回放中跳到缺帧区间并再次采集。可见状态和我方指令来自诊断版游戏代码，外部对手的具体决策和官方引擎的隐藏状态无法从这些帧恢复。旧构建没有逐 tick 帧。
+
+`node src/cli/main.mjs review --run "<directory>"` 会收录对局结果，为诊断构建自动导出每局逐 tick 帧，并写出 `review.json`。报告包含首个已观测攻击、动作提交与接受数、帧覆盖率，以及相邻帧间我方最大的生命下降。传入 `--baseline-run "<directory>"` 可在本轮对局收齐后加入同对手版本对比。

@@ -25,9 +25,10 @@ export async function compareRuns(baselineDirectories, candidateDirectories) {
     const load = async directories => (await Promise.all(directories.map(async directory => {
         const { accepted, run, matches } = await report(directory);
         if (!accepted) throw new Error("The run lacks verified evidence: " + directory);
-        return matches ? matches.map(match => ({
-            ...run, match, opponent: match.opponent ?? run.opponent, opponentVersion: match.opponentVersion
-        })) : [run];
+        return (matches ?? [run.match]).map(match => ({
+            ...run, match, opponent: match.opponent ?? run.opponent,
+            opponentVersion: match.opponentVersion ?? run.opponentVersion
+        }));
     }))).flat();
     const [baseline, candidate] = await Promise.all([load(baselineDirectories), load(candidateDirectories)]);
     const all = [...baseline, ...candidate];

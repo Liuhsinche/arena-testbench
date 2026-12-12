@@ -143,6 +143,11 @@ test("series recovers partial evidence and excludes earlier games with the same 
         ...startup, event: "frame", frameVersion: 1, tick: 2,
         creeps: [{ id: "scout", x: 3, y: 4, hits: 100 }], flags: [], goals: [], actions: [], moves: []
     };
+    const splitFrame = { ...frame, tick: 4 };
+    const serialized = JSON.stringify(splitFrame);
+    const asPart = (tick, index, part) => prefix + JSON.stringify({
+        ...startup, event: "frame-part", tick, index, count: 2, part
+    });
     const createResponses = (matchId, time, winner) => [
         [matchId, { game: {
             _id: matchId, arena: "6a86d8c454a3948a1e35f90c", user: "me",
@@ -155,6 +160,8 @@ test("series recovers partial evidence and excludes earlier games with the same 
         [matchId + "/log/100", {
             1: prefix + JSON.stringify(startup), 2: prefix + JSON.stringify(frame),
             3: prefix + JSON.stringify({ ...frame, tick: 3, buildId: "wrong" }),
+            4: asPart(4, 1, serialized.slice(10)) + "\n" + asPart(4, 0, serialized.slice(0, 10)),
+            5: asPart(5, 0, serialized.slice(0, 10)),
             100: prefix + JSON.stringify(sample)
         }]
     ];
@@ -169,12 +176,12 @@ test("series recovers partial evidence and excludes earlier games with the same 
     assert.equal(before.accepted, false);
     assert.deepEqual(before.matches.map(match => match.outcome), ["win"]);
     const trace = await collectTrace(run.directory, before.matches[0].id, { cache: partial, tick: 2 });
-    assert.equal(trace.frameCount, 1);
-    assert.deepEqual(trace.missing, [[1, 1], [3, 199]]);
+    assert.equal(trace.frameCount, 2);
+    assert.deepEqual(trace.missing, [[1, 1], [3, 3], [5, 199]]);
     assert.deepEqual(trace.frame, frame);
-    assert.deepEqual(JSON.parse(await readFile(trace.file, "utf8")), frame);
+    assert.deepEqual((await readFile(trace.file, "utf8")).trim().split("\n").map(JSON.parse), [frame, splitFrame]);
     const recovered = await collectTrace(run.directory, before.matches[0].id, { cache: rest, tick: 3 });
-    assert.equal(recovered.frameCount, 1);
+    assert.equal(recovered.frameCount, 2);
     assert.equal(recovered.frame, null);
     const after = await collectSeries(run.directory, { cache: rest });
     assert.equal(after.accepted, true);

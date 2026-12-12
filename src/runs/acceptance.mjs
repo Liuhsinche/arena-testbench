@@ -131,12 +131,15 @@ export async function recordResult(directory, evidence) {
     if (run.match && (run.match.id !== evidence.matchId || run.match.outcome !== evidence.outcome)) {
         throw new Error("This run already contains a different official result");
     }
-    if (run.match && (!replayUrl || run.match.replayUrl === replayUrl)) return run;
-    if (run.match?.replayUrl) throw new Error("This run already has a different replay link");
+    if (replayUrl && run.match?.replayUrl && run.match.replayUrl !== replayUrl) {
+        throw new Error("This run already has a different replay link");
+    }
     run.state = run.log ? "evidence-complete" : "result-recorded";
     run.match = {
         id: evidence.matchId, outcome: evidence.outcome,
-        resultSource: run.match?.resultSource ?? resultSource, replayUrl,
+        resultSource: run.match?.resultSource ?? resultSource, replayUrl: run.match?.replayUrl ?? replayUrl,
+        opponent: evidence.opponent ?? run.match?.opponent,
+        opponentVersion: evidence.opponentVersion ?? run.match?.opponentVersion,
         ticks: run.match?.ticks ?? (Number.isSafeInteger(evidence.ticks) && evidence.ticks > 0 ? evidence.ticks : undefined),
         recordedAt: run.match?.recordedAt ?? now()
     };
@@ -199,15 +202,14 @@ export async function collect(directory, { cache, outcome, source }) {
     if (recordedOutcome && match.outcome && recordedOutcome !== match.outcome) {
         throw new Error("The supplied result differs from the result in the official cache");
     }
-    if (!run.match || outcome) {
-        if (!outcome && !match.outcome) {
-            throw new Error("The official cache does not contain a recognized result; supply --outcome and --source");
-        }
-        await recordResult(directory, {
-            matchId: match.matchId, outcome: outcome ?? match.outcome, ticks: match.ticks,
-            resultSource: outcome ? source : "Official Windows client cache " + match.metadataSource
-        });
+    if (!recordedOutcome && !match.outcome) {
+        throw new Error("The official cache does not contain a recognized result; supply --outcome and --source");
     }
+    await recordResult(directory, {
+        matchId: match.matchId, outcome: recordedOutcome ?? match.outcome, ticks: match.ticks,
+        opponent: match.opponent, opponentVersion: match.opponentVersion,
+        resultSource: outcome ? source : "Official Windows client cache " + match.metadataSource
+    });
     await archiveLog(directory, match.matchId, Buffer.from(match.line + "\n"),
         "Official Windows client cache " + match.logSource);
     return report(directory);

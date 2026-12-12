@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { compareRuns } from "../analysis/compare.mjs";
+import { reviewRun } from "../analysis/review.mjs";
 import { collect, collectSeries, collectTrace, discover, importLog, markSubmitting, prepareBuild, prepareProbe, recordResult, report } from "../runs/acceptance.mjs";
 
 const usage = [
@@ -11,6 +12,7 @@ const usage = [
     "collect --run <directory> [--cache <directory>] [--outcome <win|draw|loss> --source <text>]",
     "collect-series --run <directory> [--cache <directory>] [--count <actual-matches>]",
     "trace --run <directory> --match <id> [--tick <tick>] [--cache <directory>]",
+    "review --run <directory> [--cache <directory>] [--count <actual-matches>] [--baseline-run <directory>]",
     "record-result --run <directory> --match <id> --outcome <win|draw|loss> --source <text> [--replay <url>]",
     "import-log --run <directory> --match <id> --file <path> --source <text>",
     "report --run <directory>",
@@ -43,6 +45,10 @@ try {
             count: values.count === undefined ? undefined : Number(values.count) }),
         "trace": () => collectTrace(run(), requireOption("match"), {
             cache: values.cache, tick: values.tick === undefined ? undefined : Number(values.tick)
+        }),
+        "review": () => reviewRun(run(), {
+            cache: values.cache, count: values.count === undefined ? undefined : Number(values.count),
+            baselines: values["baseline-run"]
         }),
         "record-result": () => recordResult(run(), {
             matchId: requireOption("match"), outcome: requireOption("outcome"),

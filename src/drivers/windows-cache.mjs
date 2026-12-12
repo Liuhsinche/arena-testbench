@@ -156,10 +156,31 @@ async function scoreSamples(directory, entries, matchId, manifest) {
 export async function readCachedFrames(directory, manifest, matchId) {
     const data = await readFile(join(directory, "data_1"));
     const frames = new Map();
+    const parts = new Map();
+    const saveFrame = event => {
+        if (event?.event === "frame" && event.frameVersion === 1 &&
+            ["creeps", "flags", "goals", "actions", "moves"].every(key => Array.isArray(event[key]))) {
+            frames.set(event.tick, event);
+        }
+    };
     for await (const event of cachedTelemetry(directory, listGameEntries(data), matchId, manifest)) {
-        if (event.event !== "frame" || event.frameVersion !== 1 ||
-            !["creeps", "flags", "goals", "actions", "moves"].every(key => Array.isArray(event[key]))) continue;
-        frames.set(event.tick, event);
+        if (event.event === "frame") saveFrame(event);
+        if (event.event !== "frame-part" || typeof event.part !== "string" || event.part.length > 3000 ||
+            !Number.isSafeInteger(event.index) || !Number.isSafeInteger(event.count) ||
+            event.index < 0 || event.index >= event.count || event.count > 128) continue;
+        if (!parts.has(event.tick)) parts.set(event.tick, { count: event.count, chunks: new Map() });
+        const group = parts.get(event.tick);
+        if (group.count === event.count) group.chunks.set(event.index, event.part);
+    }
+    for (const [tick, { count, chunks }] of parts) {
+        if (chunks.size !== count) continue;
+        try {
+            const frame = JSON.parse(Array.from({ length: count }, (_, index) => chunks.get(index)).join(""));
+            if (frame?.tick === tick && frame.buildId === manifest.buildId && frame.mode === manifest.mode &&
+                frame.version === manifest.telemetryVersion) saveFrame(frame);
+        } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+        }
     }
     return frames;
 }
