@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { prefix, readStartup, telemetryVersion } from "../analysis/telemetry.mjs";
-import { discoverCachedMatches, windowsCacheDirectory } from "../drivers/windows-cache.mjs";
+import { discoverCachedMatches, readCachedFrames, windowsCacheDirectory } from "../drivers/windows-cache.mjs";
 
 const mode = "season4-pain-and-gain-basic";
 const officialArenaId = "6a86d8c454a3948a1e35f90c";
@@ -266,5 +266,40 @@ export async function report(directory) {
     return {
         accepted: run.state === "evidence-complete" && Boolean(run.match?.id),
         run, manifest, baselineManifest, telemetry: readStartup(archivedLog.toString("utf8"), manifest)
+    };
+}
+
+export async function collectTrace(directory, matchId, { cache = windowsCacheDirectory(), tick } = {}) {
+    const { matches, run, manifest } = await report(directory);
+    const match = matches?.find(item => item.id === matchId) ??
+        (run.state === "evidence-complete" && run.match?.id === matchId ? run.match : undefined);
+    if (!match || !/^[a-f0-9]{24}$/.test(matchId)) throw new Error("Collect verified match evidence before exporting trace");
+    if (tick !== undefined && (!Number.isSafeInteger(tick) || tick < 1)) throw new Error("Invalid trace tick");
+    const path = resolve(directory, "trace-" + matchId + ".jsonl");
+    const frames = new Map();
+    try {
+        for (const line of (await readFile(path, "utf8")).split(/\r?\n/).filter(Boolean)) {
+            const frame = JSON.parse(line);
+            if (frame.buildId !== manifest.buildId) throw new Error("Archived trace build differs from pinned build");
+            frames.set(frame.tick, frame);
+        }
+    } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+    }
+    const cached = await readCachedFrames(cache, manifest, matchId);
+    for (const [frameTick, frame] of cached) frames.set(frameTick, frame);
+    const ordered = [...frames.values()].sort((a, b) => a.tick - b.tick);
+    if (cached.size > 0) await save(path, ordered.map(frame => JSON.stringify(frame)).join("\n") + "\n");
+    const through = Math.max(match.ticks ?? 0, ordered.at(-1)?.tick ?? 0);
+    const missing = [];
+    let next = 1;
+    for (const frame of ordered) {
+        if (frame.tick > next) missing.push([next, frame.tick - 1]);
+        next = frame.tick + 1;
+    }
+    if (next <= through) missing.push([next, through]);
+    return {
+        matchId, buildId: manifest.buildId, frameCount: ordered.length, officialTicks: match.ticks,
+        missing, file: ordered.length ? path : null, ...(tick === undefined ? {} : { frame: frames.get(tick) ?? null })
     };
 }

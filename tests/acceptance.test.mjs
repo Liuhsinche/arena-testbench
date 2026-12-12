@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { brotliCompressSync } from "node:zlib";
 import test from "node:test";
 import { prefix } from "../src/analysis/telemetry.mjs";
-import { collect, collectSeries, discover, importLog, markSubmitting, prepareBuild, prepareProbe, recordResult, report } from "../src/runs/acceptance.mjs";
+import { collect, collectSeries, collectTrace, discover, importLog, markSubmitting, prepareBuild, prepareProbe, recordResult, report } from "../src/runs/acceptance.mjs";
 
 async function createRun(t) {
     const root = await mkdtemp(join(tmpdir(), "arena-testbench-"));
@@ -139,6 +139,10 @@ test("series recovers partial evidence and excludes earlier games with the same 
         combatActionsTotal: 11, combatRejectedTotal: 1, massAttacksSubmittedTotal: 3, massAttacksAcceptedTotal: 2,
         movesSubmitted: 3, movesRejected: 0, movementSearches: 4
     };
+    const frame = {
+        ...startup, event: "frame", frameVersion: 1, tick: 2,
+        creeps: [{ id: "scout", x: 3, y: 4, hits: 100 }], flags: [], goals: [], actions: [], moves: []
+    };
     const createResponses = (matchId, time, winner) => [
         [matchId, { game: {
             _id: matchId, arena: "6a86d8c454a3948a1e35f90c", user: "me",
@@ -148,7 +152,11 @@ test("series recovers partial evidence and excludes earlier games with the same 
                 createdAt: new Date(time).toISOString(), rematch: true, usersCode: ["my-version", "rival-version"] },
             meta: { ticks: 199 }
         } }],
-        [matchId + "/log/100", { 1: prefix + JSON.stringify(startup), 100: prefix + JSON.stringify(sample) }]
+        [matchId + "/log/100", {
+            1: prefix + JSON.stringify(startup), 2: prefix + JSON.stringify(frame),
+            3: prefix + JSON.stringify({ ...frame, tick: 3, buildId: "wrong" }),
+            100: prefix + JSON.stringify(sample)
+        }]
     ];
     const preceding = createResponses("6b1d4a8733692c445ef7a370", start - 1000, 0.5);
     const first = createResponses("6b1d4a8733692c445ef7a371", start + 1000, 1);
@@ -160,6 +168,14 @@ test("series recovers partial evidence and excludes earlier games with the same 
     const before = await collectSeries(run.directory, { cache: partial });
     assert.equal(before.accepted, false);
     assert.deepEqual(before.matches.map(match => match.outcome), ["win"]);
+    const trace = await collectTrace(run.directory, before.matches[0].id, { cache: partial, tick: 2 });
+    assert.equal(trace.frameCount, 1);
+    assert.deepEqual(trace.missing, [[1, 1], [3, 199]]);
+    assert.deepEqual(trace.frame, frame);
+    assert.deepEqual(JSON.parse(await readFile(trace.file, "utf8")), frame);
+    const recovered = await collectTrace(run.directory, before.matches[0].id, { cache: rest, tick: 3 });
+    assert.equal(recovered.frameCount, 1);
+    assert.equal(recovered.frame, null);
     const after = await collectSeries(run.directory, { cache: rest });
     assert.equal(after.accepted, true);
     assert.deepEqual(after.matches.map(match => match.outcome), ["win", "loss"]);

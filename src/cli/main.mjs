@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { compareRuns } from "../analysis/compare.mjs";
-import { collect, collectSeries, discover, importLog, markSubmitting, prepareBuild, prepareProbe, recordResult, report } from "../runs/acceptance.mjs";
+import { collect, collectSeries, collectTrace, discover, importLog, markSubmitting, prepareBuild, prepareProbe, recordResult, report } from "../runs/acceptance.mjs";
 
 const usage = [
     "prepare-probe [--artifacts <directory>]",
@@ -10,6 +10,7 @@ const usage = [
     "discover --run <directory> [--cache <directory>]",
     "collect --run <directory> [--cache <directory>] [--outcome <win|draw|loss> --source <text>]",
     "collect-series --run <directory> [--cache <directory>] [--count <actual-matches>]",
+    "trace --run <directory> --match <id> [--tick <tick>] [--cache <directory>]",
     "record-result --run <directory> --match <id> --outcome <win|draw|loss> --source <text> [--replay <url>]",
     "import-log --run <directory> --match <id> --file <path> --source <text>",
     "report --run <directory>",
@@ -22,7 +23,7 @@ try {
         args,
         options: { ...Object.fromEntries(
             ["run", "match", "outcome", "source", "replay", "file", "artifacts", "cache",
-                "build", "baseline", "opponent", "opponent-version", "count"].map(key => [key, { type: "string" }])
+                "build", "baseline", "opponent", "opponent-version", "count", "tick"].map(key => [key, { type: "string" }])
         ), "baseline-run": { type: "string", multiple: true }, "candidate-run": { type: "string", multiple: true } }
     });
     const requireOption = key => {
@@ -40,6 +41,9 @@ try {
         "collect": () => collect(run(), { cache: values.cache, outcome: values.outcome, source: values.source }),
         "collect-series": () => collectSeries(run(), { cache: values.cache,
             count: values.count === undefined ? undefined : Number(values.count) }),
+        "trace": () => collectTrace(run(), requireOption("match"), {
+            cache: values.cache, tick: values.tick === undefined ? undefined : Number(values.tick)
+        }),
         "record-result": () => recordResult(run(), {
             matchId: requireOption("match"), outcome: requireOption("outcome"),
             resultSource: requireOption("source"), replayUrl: values.replay

@@ -46,3 +46,8 @@ node src/cli/main.mjs compare --baseline-run "<baseline-run>" --candidate-run "<
 ```
 
 每一侧都可以重复指定单局或系列运行目录。比较按对手及其版本分组，统计胜平负和已知局长并列出官方对局 ID。准备单局运行时可以用 `--opponent-version` 记录客户端可见的对手版本，系列优先使用官方元数据里的对手代码 ID。版本缺失时报告会显式标记，双方仍须使用尽可能一致的测试条件。
+### 逐 tick 诊断
+
+用引擎的 `--trace` 构建 Pain and Gain Basic，照常固定构建并收录对局。在回放中展开 Console 后，用 `node src/cli/main.mjs trace --run "<directory>" --match "<match-id>"` 把已经进入 Windows 客户端缓存的帧导出为 JSONL。加 `--tick 125` 会返回指定帧。再次运行会把新缓存到的帧补入文件。
+
+输出会列出直到官方终局 tick 的缺帧区间。可以在游戏回放中跳到缺帧区间并再次采集。可见状态和我方指令来自诊断版游戏代码，外部对手的具体决策和官方引擎的隐藏状态无法从这些帧恢复。旧构建没有逐 tick 帧。

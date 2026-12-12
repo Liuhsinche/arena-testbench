@@ -115,8 +115,7 @@ function opponentDetails(match, player) {
     };
 }
 
-async function scoreSamples(directory, entries, matchId, manifest) {
-    const samples = new Map();
+async function* cachedTelemetry(directory, entries, matchId, manifest) {
     for (const entry of entries) {
         if (entry.matchId !== matchId || entry.chunk === undefined) continue;
         const payload = await readResponse(directory, entry);
@@ -125,26 +124,44 @@ async function scoreSamples(directory, entries, matchId, manifest) {
             for (const line of value.split(/\r?\n/)) {
                 if (!line.startsWith(prefix)) continue;
                 try {
-                    const sample = JSON.parse(line.slice(prefix.length));
-                    if (sample?.event !== "sample" || sample.buildId !== manifest.buildId ||
-                        sample.mode !== manifest.mode || sample.version !== manifest.telemetryVersion ||
-                        !Number.isSafeInteger(sample.tick)) continue;
-                    const fields = [
-                        "tick", "ownRate", "enemyRate", "allies", "enemies", "cpuNs",
-                        "actionsSubmitted", "actionsRejected", "massAttacksSubmitted",
-                        "combatActionsTotal", "combatRejectedTotal", "massAttacksSubmittedTotal", "massAttacksAcceptedTotal",
-                        "movesSubmitted", "movesRejected", "movementSearches", "movesArrived", "movesMissed", "movesUnobserved"
-                    ];
-                    samples.set(sample.tick, Object.fromEntries(fields
-                        .filter(field => Number.isFinite(sample[field]))
-                        .map(field => [field, sample[field]])));
+                    const event = JSON.parse(line.slice(prefix.length));
+                    if (event?.buildId === manifest.buildId && event.mode === manifest.mode &&
+                        event.version === manifest.telemetryVersion && Number.isSafeInteger(event.tick) && event.tick > 0) {
+                        yield event;
+                    }
                 } catch (error) {
                     if (!(error instanceof SyntaxError)) throw error;
                 }
             }
         }
     }
+}
+
+async function scoreSamples(directory, entries, matchId, manifest) {
+    const samples = new Map();
+    const fields = [
+        "tick", "ownRate", "enemyRate", "allies", "enemies", "cpuNs",
+        "actionsSubmitted", "actionsRejected", "massAttacksSubmitted",
+        "combatActionsTotal", "combatRejectedTotal", "massAttacksSubmittedTotal", "massAttacksAcceptedTotal",
+        "movesSubmitted", "movesRejected", "movementSearches", "movesArrived", "movesMissed", "movesUnobserved"
+    ];
+    for await (const sample of cachedTelemetry(directory, entries, matchId, manifest)) {
+        if (sample.event !== "sample") continue;
+        samples.set(sample.tick, Object.fromEntries(fields.filter(field => Number.isFinite(sample[field]))
+            .map(field => [field, sample[field]])));
+    }
     return [...samples.values()].sort((a, b) => a.tick - b.tick);
+}
+
+export async function readCachedFrames(directory, manifest, matchId) {
+    const data = await readFile(join(directory, "data_1"));
+    const frames = new Map();
+    for await (const event of cachedTelemetry(directory, listGameEntries(data), matchId, manifest)) {
+        if (event.event !== "frame" || event.frameVersion !== 1 ||
+            !["creeps", "flags", "goals", "actions", "moves"].every(key => Array.isArray(event[key]))) continue;
+        frames.set(event.tick, event);
+    }
+    return frames;
 }
 
 export async function discoverCachedMatches(directory, manifest, officialArenaId, matchId, since) {
