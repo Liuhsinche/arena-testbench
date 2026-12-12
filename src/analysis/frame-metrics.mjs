@@ -25,9 +25,13 @@ export function scoreFrames(frames, mode, firstAttack) {
     let peakDeficit;
     let peakHitLoss;
     let worstRateSwing;
+    let largestRecoveryLoss;
     let previous;
     const byTick = new Set(frames.map(frame => frame.tick));
     const purposeCounts = new Map();
+    const engagementStances = new Map();
+    let multipleMedicAssignments = 0;
+    let assessedEngagementTicks = 0;
 
     for (const frame of frames) {
         movesAccepted += frame.moves.filter(move => move.code === 0).length;
@@ -37,6 +41,17 @@ export function scoreFrames(frames, mode, firstAttack) {
         const active = frame.creeps.filter(unit => canAttack(unit) || canHeal(unit));
         const own = active.filter(unit => unit.my === true);
         const enemies = active.filter(unit => unit.my === false);
+        const directives = new Map((frame.tacticalFeedback ?? []).filter(item => item.engagement)
+            .map(item => [item.id, item.engagement]));
+        if (directives.size) assessedEngagementTicks++;
+        const assignedMedics = new Set();
+        for (const directive of directives.values()) {
+            engagementStances.set(directive.stance, (engagementStances.get(directive.stance) ?? 0) + 1);
+            for (const id of directive.medics ?? []) {
+                if (assignedMedics.has(id)) multipleMedicAssignments++;
+                assignedMedics.add(id);
+            }
+        }
         for (const fighter of own.filter(canAttack)) {
             const hostile = enemies.filter(unit => range(fighter, unit) <= 3);
             if (!hostile.some(canAttack)) continue;
@@ -66,6 +81,14 @@ export function scoreFrames(frames, mode, firstAttack) {
             let enemyLoss = 0;
             for (const unit of previous.creeps) {
                 const after = current.get(unit.id);
+                const directive = previous.directives.get(unit.id);
+                if (directive?.stance === "recover" && unit.my === true) {
+                    const loss = Math.max(0, unit.hits - (after?.hits ?? 0));
+                    if (loss > (largestRecoveryLoss?.hitsLost ?? 0)) largestRecoveryLoss = {
+                        tick: frame.tick, directiveTick: previous.tick, unitId: unit.id,
+                        hitsLost: loss, disappeared: !after, assignedMedics: directive.medics?.length ?? 0
+                    };
+                }
                 if (!after) {
                     if (unit.my === true) ownDisappeared++;
                     else if (unit.my === false) enemyDisappeared++;
@@ -96,7 +119,7 @@ export function scoreFrames(frames, mode, firstAttack) {
                 worstRateSwing = { tick: frame.tick, swing, from: previous.rateDifference, to: rateDifference };
             }
         }
-        previous = { tick: frame.tick, creeps: frame.creeps, moves: frame.moves, rateDifference };
+        previous = { tick: frame.tick, creeps: frame.creeps, moves: frame.moves, rateDifference, directives };
     }
 
     const strategy = {
@@ -119,12 +142,17 @@ export function scoreFrames(frames, mode, firstAttack) {
         comparablePairs, ownObservedHitsLost: ownLostHits, enemyObservedHitsLost: enemyLostHits,
         observedHealthExchangeScore: percent(enemyLostHits, ownLostHits + enemyLostHits), ownDisappeared, enemyDisappeared,
         movesAccepted, movesComparable, movesArrived, movesUnverifiable: movesAccepted - movesComparable,
-        movementArrivalScore: percent(movesArrived, movesComparable)
+        movementArrivalScore: percent(movesArrived, movesComparable),
+        ...(assessedEngagementTicks ? { engagement: {
+            assessedEngagementTicks, unitTicksByStance: Object.fromEntries(engagementStances),
+            multipleMedicAssignments, largestRecoveryLoss
+        } } : {})
     };
 
     const windows = [];
     const candidates = [
         [peakHitLoss, "largest-own-health-loss", 8, 5],
+        [largestRecoveryLoss, "largest-loss-after-recovery-order", 8, 5],
         [peakDeficit, "largest-local-numbers-deficit", 8, 6],
         [worstRateSwing, "largest-flag-rate-drop", 6, 8],
         [firstAttack, "first-observed-attack", 8, 5]

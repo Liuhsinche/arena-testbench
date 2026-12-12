@@ -48,9 +48,18 @@ function summarizeFrames(frames, mode) {
         waitingUnitTicks: plans.reduce((sum, plan) => sum + plan.waits, 0),
         planningCpuNs: summarizeCpu("planningCpuNs"), submissionCpuNs: summarizeCpu("submissionCpuNs")
     } : undefined;
+    let peakObservedFrameCpu;
+    for (const frame of frames) {
+        if (!Number.isFinite(frame.cpuNs) || !(frame.cpuLimitNs > 0)) continue;
+        const fraction = frame.cpuNs / frame.cpuLimitNs;
+        if (fraction > (peakObservedFrameCpu?.fraction ?? -1)) peakObservedFrameCpu = {
+            tick: frame.tick, cpuNs: frame.cpuNs, limitNs: frame.cpuLimitNs, fraction
+        };
+    }
     return {
         actions: Object.fromEntries(actions), firstObservedAttack: firstCombat,
-        largestConsecutiveOwnHitsLoss: largestOwnLoss, turnPlanning, ...scoreFrames(frames, mode, firstCombat)
+        largestConsecutiveOwnHitsLoss: largestOwnLoss, turnPlanning, peakObservedFrameCpu,
+        ...scoreFrames(frames, mode, firstCombat)
     };
 }
 

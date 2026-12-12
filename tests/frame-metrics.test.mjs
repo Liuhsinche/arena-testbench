@@ -24,3 +24,15 @@ test("review reports denominators, uses only adjacent frames, and clips windows 
     assert.equal(metrics.recommendedTickRanges[0].through, 2);
     assert.equal(scoreFrames(frames, "season4-spawn-and-swamp-basic").strategy.flagRateLeadScore, null);
 });
+
+test("reports reserved support and recommends a contiguous window around a recovery loss", () => {
+    const before = { ...frame(1, [unit("a", true, 1, 50)], true), tacticalFeedback: [
+        { id: "a", engagement: { stance: "recover", medics: ["medic"] } }
+    ] };
+    const metrics = scoreFrames([before, frame(2, [], true)], "season4-pain-and-gain-basic");
+    assert.deepEqual(metrics.tactics.engagement.unitTicksByStance, { recover: 1 });
+    assert.equal(metrics.tactics.engagement.multipleMedicAssignments, 0);
+    assert.equal(metrics.tactics.engagement.largestRecoveryLoss.disappeared, true);
+    assert.equal(metrics.recommendedTickRanges[0].events[0].reason, "largest-loss-after-recovery-order");
+    assert.equal(metrics.recommendedTickRanges[0].through, 2);
+});
