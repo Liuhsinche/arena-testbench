@@ -36,6 +36,7 @@ export function scoreFrames(frames, mode, firstAttack) {
     const probing = { comparable: 0, moveArrived: 0, targetApproached: 0, followedByConcentration: 0 };
     let pendingProbes = [];
     let battlefield;
+    const siteHistory = [];
     const recovery = { comparable: 0, fatigued: 0, moveAccepted: 0, moveArrived: 0, disappeared: 0 };
 
     for (const frame of frames) {
@@ -47,10 +48,16 @@ export function scoreFrames(frames, mode, firstAttack) {
         const maneuver = frame.planning?.maneuver;
         const site = frame.planning?.battlefield;
         if (site) {
-            battlefield ??= { ...site, observedTicks: 0, lastTick: frame.tick, peakStationed: 0 };
+            if (!battlefield || site.x !== battlefield.x || site.y !== battlefield.y) {
+                if (battlefield) battlefield.endReason = "replanned";
+                battlefield = { ...site, observedTicks: 0, lastTick: frame.tick, peakStationed: 0 };
+                siteHistory.push(battlefield);
+            }
             battlefield.observedTicks++;
             battlefield.lastTick = frame.tick;
             battlefield.peakStationed = Math.max(battlefield.peakStationed, site.stationed);
+            if (Number.isFinite(site.medicsStationed)) battlefield.peakMedicsStationed =
+                Math.max(battlefield.peakMedicsStationed ?? 0, site.medicsStationed);
         }
         if (battlefield && typeof frame.planning?.battlefieldEnd === "string") battlefield.endReason = frame.planning.battlefieldEnd;
         if (battlefield && firstAttack?.tick === frame.tick) {
@@ -185,7 +192,7 @@ export function scoreFrames(frames, mode, firstAttack) {
         meanEnemyFlagPointsPerTick: flagTicks ? round(enemyRateSum / flagTicks) : null,
         flagRateLeadScore: percent(ownLeadTicks, flagTicks),
         observedFlagRateDifferenceSum: flagTicks ? round(ownRateSum - enemyRateSum) : null,
-        ...(battlefield ? { openingBattlefield: battlefield } : {}),
+        ...(battlefield ? { openingBattlefield: battlefield, openingBattlefieldHistory: siteHistory } : {}),
         worstRateSwing
     };
     const tactics = {
