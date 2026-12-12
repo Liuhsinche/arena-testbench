@@ -32,6 +32,7 @@ export function scoreFrames(frames, mode, firstAttack) {
     const engagementStances = new Map();
     let multipleMedicAssignments = 0;
     let assessedEngagementTicks = 0;
+    const recovery = { comparable: 0, fatigued: 0, moveAccepted: 0, moveArrived: 0, disappeared: 0 };
 
     for (const frame of frames) {
         movesAccepted += frame.moves.filter(move => move.code === 0).length;
@@ -71,6 +72,7 @@ export function scoreFrames(frames, mode, firstAttack) {
         if (consecutive) {
             comparablePairs++;
             const current = new Map(frame.creeps.map(unit => [unit.id, unit]));
+            const moved = new Map(previous.moves.filter(move => move.code === 0).map(move => [move.id, move]));
             for (const move of previous.moves) {
                 const after = current.get(move.id);
                 if (move.code !== 0 || !after) continue;
@@ -83,6 +85,12 @@ export function scoreFrames(frames, mode, firstAttack) {
                 const after = current.get(unit.id);
                 const directive = previous.directives.get(unit.id);
                 if (directive?.stance === "recover" && unit.my === true) {
+                    recovery.comparable++;
+                    if (unit.fatigue > 0) recovery.fatigued++;
+                    const move = moved.get(unit.id);
+                    if (move) recovery.moveAccepted++;
+                    if (move && after?.x === move.x && after?.y === move.y) recovery.moveArrived++;
+                    if (!after) recovery.disappeared++;
                     const loss = Math.max(0, unit.hits - (after?.hits ?? 0));
                     if (loss > (largestRecoveryLoss?.hitsLost ?? 0)) largestRecoveryLoss = {
                         tick: frame.tick, directiveTick: previous.tick, unitId: unit.id,
@@ -145,7 +153,7 @@ export function scoreFrames(frames, mode, firstAttack) {
         movementArrivalScore: percent(movesArrived, movesComparable),
         ...(assessedEngagementTicks ? { engagement: {
             assessedEngagementTicks, unitTicksByStance: Object.fromEntries(engagementStances),
-            multipleMedicAssignments, largestRecoveryLoss
+            multipleMedicAssignments, recovery, largestRecoveryLoss
         } } : {})
     };
 

@@ -48,6 +48,15 @@ function summarizeFrames(frames, mode) {
         waitingUnitTicks: plans.reduce((sum, plan) => sum + plan.waits, 0),
         planningCpuNs: summarizeCpu("planningCpuNs"), submissionCpuNs: summarizeCpu("submissionCpuNs")
     } : undefined;
+    const refinements = plans.map(plan => plan.refinement).filter(refinement => refinement &&
+        [refinement.evaluated, refinement.accepted, refinement.paired].every(Number.isFinite));
+    if (refinements.length) turnPlanning.refinement = {
+        observedTicks: refinements.length,
+        activeTicks: refinements.filter(item => item.evaluated > 0).length,
+        evaluated: refinements.reduce((sum, item) => sum + item.evaluated, 0),
+        accepted: refinements.reduce((sum, item) => sum + item.accepted, 0),
+        paired: refinements.reduce((sum, item) => sum + item.paired, 0)
+    };
     let peakObservedFrameCpu;
     for (const frame of frames) {
         if (!Number.isFinite(frame.cpuNs) || !(frame.cpuLimitNs > 0)) continue;
