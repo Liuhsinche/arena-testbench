@@ -30,18 +30,28 @@ function applyTracePatch(before, patch) {
 export function decodeTraceEvents(events, archived = new Map()) {
     const frames = new Map(archived);
     const recovered = new Map();
+    const dictionaries = new Map();
+    const payload = ({ tick, mode, buildId, version, event, frameVersion, ...fields }) => fields;
     for (const event of [...events.values()].sort((a, b) => a.tick - b.tick)) {
-        const { codec, event: kind, tick, base, mode, buildId, version, data } = event;
-        if (codec !== 1) continue;
+        const { tick, anchor, mode, buildId, version, data } = event;
+        if (typeof data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) continue;
         try {
-            let fields;
-            if (kind === "trace-key") fields = data;
-            if (kind === "trace-delta" && base === tick - 1 && frames.has(base)) {
-                const { tick: oldTick, mode: oldMode, buildId: oldBuild, version: oldVersion,
-                    event: oldEvent, frameVersion, ...previous } = frames.get(base);
-                if (oldBuild === buildId && oldMode === mode && oldVersion === version) fields = applyTracePatch(previous, data);
+            const delta = anchor !== undefined;
+            const sameStream = frame => frame?.buildId === buildId && frame.mode === mode && frame.version === version;
+            let dictionary;
+            const previous = frames.get(tick - 1);
+            if (delta) {
+                if (!Number.isSafeInteger(anchor) || anchor < 1 || anchor >= tick || tick - anchor >= 20 ||
+                    !sameStream(previous) || !sameStream(frames.get(anchor))) continue;
+                if (!dictionaries.has(anchor)) dictionaries.set(anchor,
+                    Buffer.from(JSON.stringify(payload(frames.get(anchor)))).subarray(-32768));
+                dictionary = dictionaries.get(anchor);
             }
+            const raw = inflateRawSync(Buffer.from(data, "base64"), { dictionary, maxOutputLength: 4 * 1024 * 1024 });
+            const decoded = JSON.parse(raw.toString("utf8"));
+            const fields = delta ? applyTracePatch(payload(previous), decoded) : decoded;
             if (!["creeps", "flags", "goals", "actions", "moves"].every(key => Array.isArray(fields?.[key]))) continue;
+            if (!delta) dictionaries.set(tick, raw.subarray(-32768));
             const frame = { ...fields, tick, mode, buildId, version, event: "frame", frameVersion: 1 };
             frames.set(tick, frame);
             recovered.set(tick, frame);
@@ -51,3 +61,4 @@ export function decodeTraceEvents(events, archived = new Map()) {
     }
     return recovered;
 }
+import { inflateRawSync } from "node:zlib";

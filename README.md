@@ -50,7 +50,7 @@ node src/cli/main.mjs compare --baseline-run "<baseline-run>" --candidate-run "<
 
 用引擎的 `--trace` 构建 Pain and Gain Basic，照常固定构建并收录对局。在回放中展开 Console 后，用 `node src/cli/main.mjs trace --run "<directory>" --match "<match-id>"` 把已经进入 Windows 客户端缓存的帧导出为 JSONL。加 `--tick 125` 会返回指定帧。再次运行会把新缓存到的帧补入文件。
 
-诊断日志每 20 tick 发一份完整快照，中间用相邻 tick 的差量和整数残差。Testbench 从快照或已归档帧还原完整 JSONL。缺少某个差量时，后续帧在补到该段日志或找到下一个完整快照后继续还原。输出列出缺帧区间、完整快照和差量的数量、分片缺失以及当前缓存内日志字节数。可以在游戏回放跳到缺帧区间并再次采集。可见状态和我方指令来自诊断版游戏代码。
+诊断日志每 20 tick 发一份完整快照，中间用相邻 tick 的差量和整数残差。控制台记录 Base64 封装的 DEFLATE 压缩块。Testbench 用完整快照充当字典，从快照或已归档帧还原完整 JSONL。缺少某个差量时，补到该段日志或找到下一个完整快照后即可继续还原。输出列出缺帧区间、完整快照和差量的数量、分片缺失以及当前缓存内的日志字节数。可以在游戏回放跳到缺帧区间并再次采集。
 
 `node src/cli/main.mjs review --run "<directory>"` 会收录对局结果，为诊断构建自动导出每局逐 tick 帧，并写出 `review.json`。报告包含首个已观测攻击、动作提交与接受数、帧覆盖率，以及相邻帧间我方最大的生命下降。传入 `--baseline-run "<directory>"` 可在本轮对局收齐后加入同对手版本对比。
 

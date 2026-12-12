@@ -163,7 +163,7 @@ export async function readCachedFrames(directory, manifest, matchId, archived) {
     const bytes = event => Buffer.byteLength(prefix + JSON.stringify(event)) + 1;
     const recorded = new Map();
     for await (const event of cachedTelemetry(directory, listGameEntries(data), matchId, manifest)) {
-        if (event.event === "trace-key" || event.event === "trace-delta") {
+        if (event.event === "trace-block") {
             events.set(event.tick, event);
             recorded.set(event.tick, { bytes: bytes(event), lines: 1 });
             continue;
@@ -180,7 +180,7 @@ export async function readCachedFrames(directory, manifest, matchId, archived) {
         try {
             const frame = JSON.parse(Array.from({ length: count }, (_, index) => chunks.get(index).text).join(""));
             if (frame?.tick === tick && frame.buildId === manifest.buildId && frame.mode === manifest.mode &&
-                frame.version === manifest.telemetryVersion && (frame.event === "trace-key" || frame.event === "trace-delta")) {
+                frame.version === manifest.telemetryVersion && frame.event === "trace-block") {
                 events.set(tick, frame);
                 recorded.set(tick, { bytes: [...chunks.values()].reduce((sum, chunk) => sum + chunk.bytes, 0), lines: count });
             }
@@ -192,7 +192,7 @@ export async function readCachedFrames(directory, manifest, matchId, archived) {
     const transport = { keyframes: 0, deltas: 0, unresolved: events.size - frames.size,
         partialTicks: [...parts.values()].filter(group => group.chunks.size !== group.count).length, bytes: 0, lines: 0 };
     for (const [tick, event] of events) {
-        transport[event.event === "trace-key" ? "keyframes" : "deltas"]++;
+        transport[event.anchor === undefined ? "keyframes" : "deltas"]++;
         transport.bytes += recorded.get(tick).bytes;
         transport.lines += recorded.get(tick).lines;
     }

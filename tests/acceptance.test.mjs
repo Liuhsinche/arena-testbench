@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { brotliCompressSync } from "node:zlib";
+import { brotliCompressSync, deflateRawSync } from "node:zlib";
 import test from "node:test";
 import { prefix } from "../src/analysis/telemetry.mjs";
 import { collect, collectSeries, collectTrace, discover, importLog, markSubmitting, prepareBuild, prepareProbe, recordResult, report } from "../src/runs/acceptance.mjs";
@@ -144,10 +144,12 @@ test("series recovers partial evidence and excludes earlier games with the same 
     };
     const frame = { ...fields, ...startup, event: "frame", frameVersion: 1, tick: 2 };
     const splitFrame = { ...frame, tick: 4 };
-    const key = { ...startup, event: "trace-key", codec: 1, tick: 2, data: fields };
+    const dictionary = Buffer.from(JSON.stringify(fields));
+    const key = { ...startup, event: "trace-block", tick: 2, data: deflateRawSync(dictionary).toString("base64") };
     const serialized = JSON.stringify({ ...key, tick: 4 });
-    const delta = (tick, base) => ({ ...startup, event: "trace-delta", codec: 1, tick, base,
-        data: [1, [["creeps", [2, 1, [[0, [1, [["hits", [3, -15]]]]]]]]]] });
+    const patch = JSON.stringify([1, [["creeps", [2, 1, [[0, [1, [["hits", [3, -15]]]]]]]]]]);
+    const delta = (tick, anchor) => ({ ...startup, event: "trace-block", tick, anchor,
+        data: deflateRawSync(patch, { dictionary }).toString("base64") });
     const asPart = (tick, index, part) => prefix + JSON.stringify({
         ...startup, event: "trace-part", tick, index, count: 2, part
     });
@@ -165,7 +167,7 @@ test("series recovers partial evidence and excludes earlier games with the same 
             3: prefix + JSON.stringify({ ...key, tick: 3, buildId: "wrong" }),
             4: asPart(4, 1, serialized.slice(10)) + "\n" + asPart(4, 0, serialized.slice(0, 10)),
             5: asPart(5, 0, serialized.slice(0, 10)),
-            6: prefix + JSON.stringify(delta(6, 5)),
+            6: prefix + JSON.stringify(delta(6, 4)),
             100: prefix + JSON.stringify(sample)
         }]
     ];
