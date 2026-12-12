@@ -221,8 +221,7 @@ export async function collectSeries(directory, { cache, count } = {}) {
         throw new Error("Prepare a multi-match run and record the submission first");
     }
     const expectedMatches = count ?? run.expectedMatches ?? run.plannedMatches;
-    if (!Number.isSafeInteger(expectedMatches) || expectedMatches < 1 ||
-        expectedMatches > run.plannedMatches) throw new Error("Invalid actual match count");
+    if (!Number.isSafeInteger(expectedMatches) || expectedMatches < 1) throw new Error("Invalid actual match count");
     const known = new Map((run.matches ?? []).map(match => [match.id, match]));
     const discovered = (await discover(directory, cache)).filter(match => match.finished && match.outcome);
     if (new Set([...known.keys(), ...discovered.map(match => match.matchId)]).size > expectedMatches) {

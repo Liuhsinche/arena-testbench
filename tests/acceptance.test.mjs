@@ -204,4 +204,12 @@ test("series recovers partial evidence and excludes earlier games with the same 
         movesSubmitted: 3, movesRejected: 0, movementSearches: 4
     }]);
     assert.equal(after.matches[1].opponentVersion, "rival-version");
+    const extra = join(run.directory, "third-cache");
+    await writeGameCache(extra, createResponses("6b1d4a8733692c445ef7a373", start + 1002, 0.5));
+    await assert.rejects(collectSeries(run.directory, { cache: extra }), /More matches than expected/);
+    const expanded = await collectSeries(run.directory, { cache: extra, count: 3 });
+    assert.equal(expanded.accepted, true);
+    assert.equal(expanded.run.plannedMatches, 2);
+    assert.equal(expanded.run.expectedMatches, 3);
+    assert.deepEqual(expanded.matches.map(match => match.outcome), ["win", "loss", "draw"]);
 });

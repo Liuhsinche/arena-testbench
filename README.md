@@ -39,7 +39,7 @@ node src/cli/main.mjs prepare-build --build "<build-directory>" --baseline "<bas
 
 `--baseline` 和 `--opponent` 可选。构建目录须含 `manifest.json` 和 `script/main.mjs`。框架核验代码摘要并把产物分别复制到实验目录。
 
-测试系列在准备时指定 `--count 5`，随后照常运行 `mark-submit`。提交一批官方 Test 对局后，依次打开各局回放的 Console，再执行 `node src/cli/main.mjs collect-series --run "<directory>"`。每次采集都可补齐之前缺失的局，已采集记录会保留。若实际只提交四局，可在采集时明确指定 `--count 4`。采集依据官方创建时间、Test 标记与匹配的构建日志收录对局，并保留可用的战力、计分速率与 CPU 采样。
+测试系列在准备时指定 `--count 5`，随后照常运行 `mark-submit`。提交一批官方 Test 对局后，依次打开各局回放的 Console，再执行 `node src/cli/main.mjs collect-series --run "<directory>"`。每次采集都可补齐之前缺失的局，已采集记录会保留。实际场次与计划不同时，采集用 `--count` 指定实际场次。采集依据官方创建时间、Test 标记与匹配的构建日志收录对局，并保留可用的战力、计分速率与 CPU 采样。
 
 ```text
 node src/cli/main.mjs compare --baseline-run "<baseline-run>" --candidate-run "<candidate-run>"
