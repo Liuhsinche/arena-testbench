@@ -135,6 +135,7 @@ test("series recovers partial evidence and excludes earlier games with the same 
     const startup = { event: "startup", mode: run.mode, buildId: run.buildId, tick: 1, version: 1 };
     const sample = {
         ...startup, event: "sample", tick: 100, ownRate: 6, enemies: 8, cpuNs: 9000,
+        actionsSubmitted: 2, actionsRejected: 0, massAttacksSubmitted: 1,
         movesSubmitted: 3, movesRejected: 0, movementSearches: 4
     };
     const createResponses = (matchId, time, winner) => [
@@ -162,7 +163,8 @@ test("series recovers partial evidence and excludes earlier games with the same 
     assert.equal(after.accepted, true);
     assert.deepEqual(after.matches.map(match => match.outcome), ["win", "loss"]);
     assert.deepEqual(after.matches[0].samples, [{
-        tick: 100, ownRate: 6, enemies: 8, cpuNs: 9000, movesSubmitted: 3, movesRejected: 0, movementSearches: 4
+        tick: 100, ownRate: 6, enemies: 8, cpuNs: 9000, actionsSubmitted: 2, actionsRejected: 0,
+        massAttacksSubmitted: 1, movesSubmitted: 3, movesRejected: 0, movementSearches: 4
     }]);
     assert.equal(after.matches[1].opponentVersion, "rival-version");
 });

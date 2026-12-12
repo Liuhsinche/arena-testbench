@@ -131,6 +131,7 @@ async function scoreSamples(directory, entries, matchId, manifest) {
                         !Number.isSafeInteger(sample.tick)) continue;
                     const fields = [
                         "tick", "ownRate", "enemyRate", "allies", "enemies", "cpuNs",
+                        "actionsSubmitted", "actionsRejected", "massAttacksSubmitted",
                         "movesSubmitted", "movesRejected", "movementSearches", "movesArrived", "movesMissed", "movesUnobserved"
                     ];
                     samples.set(sample.tick, Object.fromEntries(fields
